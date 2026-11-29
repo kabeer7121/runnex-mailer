@@ -63,10 +63,10 @@ final class Mailer
 
     public static function addr(string $email, string $name = ''): string
     {
-        $name = trim(str_replace(["\r", "\n", '"'], '', $name));
+        $name = trim(str_replace(["\r", "\n"], '', $name));
         if ($name === '') return '<' . $email . '>';
-        if (preg_match('/[^\x20-\x7E]/', $name)) return self::encodeHeader($name) . ' <' . $email . '>';
-        return '"' . $name . '" <' . $email . '>';
+        if (preg_match('/[^\x20-\x7E]/', $name)) return self::encodeHeader(str_replace('"', '', $name)) . ' <' . $email . '>';
+        return '"' . addcslashes($name, '"\\') . '" <' . $email . '>';
     }
 
     private static function headerValue(string $s): string
