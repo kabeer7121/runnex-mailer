@@ -228,7 +228,23 @@ final class Mailer
             'text' => $text,
             'headers' => $headers,
             'in_reply_to' => $stepNo > 0 ? ($lead['last_message_id'] ?: null) : null,
-            'references' => $stepNo > 0 ? ($lead['last_message_id'] ?: null) : null,
+            'references' => $stepNo > 0 ? self::threadReferences($lead) : null,
         ];
+    }
+
+    /** References for a follow-up: every earlier message in the thread, oldest first, capped at the first + last 9. */
+    private static function threadReferences(array $lead): ?string
+    {
+        $ids = [];
+        foreach ((array)($lead['thread_ids'] ?? []) as $id) {
+            $ids = array_merge($ids, MailParser::messageIds((string)$id));
+        }
+        $last = MailParser::messageIds((string)($lead['last_message_id'] ?? ''));
+        $ids = array_values(array_unique(array_merge($ids, $last)));
+        if (!$ids) return null;
+        if (count($ids) > 10) {
+            $ids = array_merge([$ids[0]], array_slice($ids, -9));
+        }
+        return implode(' ', $ids);
     }
 }

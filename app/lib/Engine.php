@@ -191,6 +191,9 @@ final class Engine
 
         $company = $db->row('SELECT * FROM companies WHERE id = ?', [$campaign['company_id']]) ?: [];
         $token = random_token(24);
+        if ($stepNo > 0) {
+            $lead['thread_ids'] = $db->col("SELECT message_id FROM messages WHERE lead_id = ? AND message_id IS NOT NULL AND message_id <> '' ORDER BY id", [$lead['id']]);
+        }
         $mail = Mailer::composeCampaign($campaign, $step, $lead, $contact, $acc, $company, $token);
 
         try {
