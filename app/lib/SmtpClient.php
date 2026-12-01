@@ -68,6 +68,12 @@ final class SmtpClient
     public function auth(string $user, string $pass): void
     {
         $this->stage = 'auth';
+        if (!$this->authMethods) {
+            throw new SmtpException("{$this->host}:{$this->port} did not offer SMTP authentication. Check the host and port: some servers only allow login on 587 (STARTTLS) or 465 (SSL), and port 25 is usually for server-to-server mail.", 'auth');
+        }
+        if (!array_intersect(['PLAIN', 'LOGIN'], $this->authMethods)) {
+            throw new SmtpException("{$this->host} only supports AUTH " . implode(', ', array_unique($this->authMethods)) . '; PLAIN or LOGIN is required.', 'auth');
+        }
         if (in_array('PLAIN', $this->authMethods, true) && !in_array('LOGIN', $this->authMethods, true)) {
             $this->cmd('AUTH PLAIN ' . base64_encode("\0" . $user . "\0" . $pass), [235]);
             return;
