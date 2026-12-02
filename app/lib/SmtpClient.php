@@ -37,11 +37,21 @@ final class SmtpClient
         $errstr = '';
         $sock = @stream_socket_client($remote, $errno, $errstr, $this->timeout, STREAM_CLIENT_CONNECT, $ctx);
         if (!$sock) {
-            throw new SmtpException("Cannot connect to {$this->host}:{$this->port} – $errstr ($errno). If port 587 is blocked by your host, try 465/SSL.", 'connect');
+            $hint = $this->secure === 'ssl' && $this->port !== 465
+                ? " Port {$this->port} usually expects STARTTLS, not SSL; pick STARTTLS or use port 465."
+                : ' If port 587 is blocked by your host, try 465/SSL.';
+            throw new SmtpException("Cannot connect to {$this->host}:{$this->port} – $errstr ($errno).$hint", 'connect');
         }
         $this->sock = $sock;
         stream_set_timeout($this->sock, $this->timeout);
-        $this->expect([220]);
+        try {
+            $this->expect([220]);
+        } catch (SmtpException $e) {
+            if ($this->secure !== 'ssl' && $this->port === 465 && $e->kind === 'connect') {
+                throw new SmtpException("{$this->host}:465 sent no greeting. Port 465 uses SSL from the first byte; pick SSL for this port or use 587 with STARTTLS.", 'connect');
+            }
+            throw $e;
+        }
         $this->ehlo();
         if ($this->secure === 'tls') {
             $this->cmd('STARTTLS', [220]);
