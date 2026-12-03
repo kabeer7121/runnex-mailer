@@ -15,18 +15,18 @@ final class Mailer
         $h = [];
         $h[] = 'From: ' . self::addr($o['from_email'], $o['from_name'] ?? '');
         $h[] = 'To: ' . self::addr($o['to_email'], $o['to_name'] ?? '');
-        $h[] = 'Subject: ' . self::encodeHeader($o['subject'] ?? '');
+        $h[] = self::fold('Subject: ' . self::encodeHeader($o['subject'] ?? ''));
         $h[] = 'Date: ' . date('r');
         $h[] = 'Message-ID: ' . $messageId;
         $inReplyTo = self::headerValue((string)($o['in_reply_to'] ?? ''));
         if ($inReplyTo !== '') {
             $refs = self::headerValue((string)($o['references'] ?? ''));
             $h[] = 'In-Reply-To: ' . $inReplyTo;
-            $h[] = 'References: ' . ($refs !== '' ? $refs : $inReplyTo);
+            $h[] = self::fold('References: ' . ($refs !== '' ? $refs : $inReplyTo));
         }
         foreach (($o['headers'] ?? []) as $k => $v) {
             if (!preg_match('/^[A-Za-z0-9-]+$/', (string)$k)) continue;
-            $h[] = $k . ': ' . self::headerValue((string)$v);
+            $h[] = self::fold($k . ': ' . self::headerValue((string)$v));
         }
         $h[] = 'MIME-Version: 1.0';
 
@@ -72,6 +72,23 @@ final class Mailer
     private static function headerValue(string $s): string
     {
         return trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $s));
+    }
+
+    /** Fold a header line at spaces so lines stay within 78 characters where possible (RFC 5322 2.2.3). */
+    private static function fold(string $line): string
+    {
+        if (strlen($line) <= 78 || str_contains($line, "\r\n")) return $line;
+        $out = '';
+        $cur = '';
+        foreach (preg_split('/(?= )/', $line) as $word) {
+            if ($cur !== '' && strlen($cur) + strlen($word) > 78) {
+                $out .= $cur . "\r\n";
+                $cur = $word;
+            } else {
+                $cur .= $word;
+            }
+        }
+        return $out . $cur;
     }
 
     public static function encodeHeader(string $s): string
