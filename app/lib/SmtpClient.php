@@ -66,8 +66,17 @@ final class SmtpClient
 
     private function ehlo(): void
     {
-        $resp = $this->cmd('EHLO ' . helo_name(), [250]);
         $this->authMethods = [];
+        try {
+            $resp = $this->cmd('EHLO ' . helo_name(), [250]);
+        } catch (SmtpException $e) {
+            if (!in_array($e->getCode(), [500, 502], true)) throw $e;
+            if ($this->secure === 'tls') {
+                throw new SmtpException("{$this->host}:{$this->port} does not support EHLO, so STARTTLS is not available. Pick SSL on port 465 if the server offers it.", 'connect', $e->getCode());
+            }
+            $this->cmd('HELO ' . helo_name(), [250]);
+            return;
+        }
         foreach (preg_split('/\r?\n/', $resp) as $line) {
             if (preg_match('/^250[ -]AUTH[ =](.+)$/i', trim($line), $m)) {
                 $this->authMethods = array_merge($this->authMethods, preg_split('/\s+/', strtoupper(trim($m[1]))));
