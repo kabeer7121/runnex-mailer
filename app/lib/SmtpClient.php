@@ -93,9 +93,13 @@ final class SmtpClient
         if (!array_intersect(['PLAIN', 'LOGIN'], $this->authMethods)) {
             throw new SmtpException("{$this->host} only supports AUTH " . implode(', ', array_unique($this->authMethods)) . '; PLAIN or LOGIN is required.', 'auth');
         }
-        if (in_array('PLAIN', $this->authMethods, true) && !in_array('LOGIN', $this->authMethods, true)) {
-            $this->cmd('AUTH PLAIN ' . base64_encode("\0" . $user . "\0" . $pass), [235]);
-            return;
+        if (in_array('PLAIN', $this->authMethods, true)) {
+            try {
+                $this->cmd('AUTH PLAIN ' . base64_encode("\0" . $user . "\0" . $pass), [235]);
+                return;
+            } catch (SmtpException $e) {
+                if ($e->getCode() !== 504 || !in_array('LOGIN', $this->authMethods, true)) throw $e;
+            }
         }
         $this->cmd('AUTH LOGIN', [334]);
         $this->cmd(base64_encode($user), [334]);
