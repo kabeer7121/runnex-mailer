@@ -324,7 +324,7 @@ details.adv[open] summary { margin-bottom: 12px; }
 .ptest summary { cursor: pointer; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ptest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 12px 0 4px; }
 .pcell { border-radius: 8px; padding: 8px 11px; display: flex; justify-content: space-between; gap: 8px; background: var(--line2); }
-.pcell.inbox { background: #dcfce7; } .pcell.spam { background: var(--red-100); } .pcell.missing { background: #fef3c7; }
+.pcell.inbox { background: #dcfce7; } .pcell.spam { background: var(--red-100); } .pcell.missing { background: #fef3c7; } .pcell.rejected { background: var(--line); }
 .code { background: #0f172a; color: #e2e8f0; padding: 11px 13px; border-radius: 10px; font: 12px/1.55 Consolas, monospace; white-space: pre-wrap; word-break: break-all; cursor: copy; }
 .code.log { max-height: 320px; overflow: auto; cursor: auto; }
 

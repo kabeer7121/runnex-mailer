@@ -75,7 +75,7 @@ layout_start('Anti-Spam Tools', 'deliverability');
       <div class="ptest-grid">
         <?php foreach ($res as $r): ?><div class="pcell <?= e($r['landed']) ?>"><span class="small"><?= e($r['email']) ?></span><b><?= e(ucfirst($r['landed'])) ?></b></div><?php endforeach; ?>
       </div>
-      <p class="small muted">Inbox <?= $cnt['inbox'] ?> · Spam <?= $cnt['spam'] ?> · Waiting <?= $cnt['pending'] ?><?= $cnt['missing'] ? ' · Not found ' . $cnt['missing'] : '' ?>. <?= $cnt['spam'] ? 'Fix the content issues from the spam checker, lower volume on this account and keep warmup on, then test again.' : '' ?></p>
+      <p class="small muted">Inbox <?= $cnt['inbox'] ?> · Spam <?= $cnt['spam'] ?> · Waiting <?= $cnt['pending'] ?><?= $cnt['missing'] ? ' · Not found ' . $cnt['missing'] : '' ?><?= !empty($cnt['rejected']) ? ' · Rejected by the server ' . $cnt['rejected'] : '' ?>. <?= $cnt['spam'] ? 'Fix the content issues from the spam checker, lower volume on this account and keep warmup on, then test again.' : '' ?></p>
     </details>
   <?php endforeach; ?>
   <?php endif; ?>

@@ -20,6 +20,7 @@ final class SmtpClient
     private $sock = null;
     private string $stage = 'connect';
     private array $authMethods = [];
+    private bool $lost = false;
 
     public function __construct(
         private string $host,
@@ -110,13 +111,18 @@ final class SmtpClient
     public function send(string $from, array $recipients, string $data): string
     {
         $this->stage = 'mail';
-        $this->cmd('MAIL FROM:<' . self::envelope($from) . '>', [250]);
-        $this->stage = 'rcpt';
-        foreach ($recipients as $r) {
-            $this->cmd('RCPT TO:<' . self::envelope((string)$r) . '>', [250, 251]);
+        try {
+            $this->cmd('MAIL FROM:<' . self::envelope($from) . '>', [250]);
+            $this->stage = 'rcpt';
+            foreach ($recipients as $r) {
+                $this->cmd('RCPT TO:<' . self::envelope((string)$r) . '>', [250, 251]);
+            }
+            $this->stage = 'data';
+            $this->cmd('DATA', [354]);
+        } catch (SmtpException $e) {
+            $this->reset();
+            throw $e;
         }
-        $this->stage = 'data';
-        $this->cmd('DATA', [354]);
         $data = str_replace(["\r\n", "\r"], "\n", $data);
         $data = str_replace("\n", "\r\n", $data);
         $data = preg_replace('/^\./m', '..', $data);
@@ -124,6 +130,16 @@ final class SmtpClient
         $resp = $this->expect([250]);
         $this->stage = 'done';
         return $resp;
+    }
+
+    /** Abort the current transaction so the session can send the next message. */
+    private function reset(): void
+    {
+        if (!$this->sock || $this->lost) return;
+        try {
+            $this->cmd('RSET', [250]);
+        } catch (SmtpException $e) {
+        }
     }
 
     private static function envelope(string $addr): string
@@ -165,6 +181,7 @@ final class SmtpClient
         while ($done < $len) {
             $n = @fwrite($this->sock, substr($s, $done, 8192));
             if ($n === false || $n === 0) {
+                $this->lost = true;
                 throw new SmtpException('Connection lost while writing', 'transient');
             }
             $done += $n;
@@ -177,6 +194,7 @@ final class SmtpClient
         while (true) {
             $line = fgets($this->sock, 1024);
             if ($line === false) {
+                $this->lost = true;
                 $meta = stream_get_meta_data($this->sock);
                 throw new SmtpException($meta['timed_out'] ? 'SMTP timeout' : 'SMTP connection closed', $this->stage === 'connect' ? 'connect' : 'transient');
             }

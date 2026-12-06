@@ -170,7 +170,13 @@ final class Mailer
                     'from_email' => $acc['email'], 'from_name' => $acc['from_name'], 'to_email' => $s['email'], 'to_name' => $s['from_name'],
                     'subject' => $subject, 'html' => $html, 'headers' => ['X-Runnex-Test' => $token],
                 ]);
-                $smtp->send($acc['email'], [$s['email']], $raw);
+                try {
+                    $smtp->send($acc['email'], [$s['email']], $raw);
+                } catch (SmtpException $e) {
+                    if ($e->kind !== 'recipient') throw $e;
+                    $db->insert('placement_results', ['test_id' => $testId, 'seed_account_id' => $s['id'], 'landed' => 'rejected', 'checked_at' => now()]);
+                    continue;
+                }
                 $db->insert('placement_results', ['test_id' => $testId, 'seed_account_id' => $s['id'], 'landed' => 'pending']);
                 $db->exec('UPDATE email_accounts SET imap_next_at = ? WHERE id = ?', [now(90), $s['id']]);
             }
