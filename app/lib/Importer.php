@@ -83,9 +83,10 @@ final class Importer
         $rows = [];
         foreach ($sx->sheetData->row as $row) {
             $cells = [];
+            $col = -1;
             foreach ($row->c as $c) {
-                $ref = (string)$c['r'];
-                $col = self::colIndex(preg_replace('/\d+/', '', $ref));
+                $letters = preg_replace('/[^A-Za-z]/', '', (string)$c['r']);
+                $col = $letters !== '' ? self::colIndex($letters) : $col + 1;
                 $type = (string)$c['t'];
                 if ($type === 's') $v = $shared[(int)$c->v] ?? '';
                 elseif ($type === 'inlineStr') $v = (string)($c->is->t ?? '');
