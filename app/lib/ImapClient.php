@@ -260,14 +260,24 @@ final class MailParser
         return $d === false ? $v : $d;
     }
 
-    /** "Name <a@b.com>" -> ['a@b.com', 'Name'] */
+    /** "Name <a@b.com>" or "a@b.com (Name)" -> ['a@b.com', 'Name'] */
     public static function address(string $v): array
     {
-        if (preg_match('/<([^>]+)>/', $v, $m)) {
-            $name = trim(str_replace('"', '', substr($v, 0, strpos($v, '<'))));
-            return [strtolower(trim($m[1])), $name];
+        $v = trim($v);
+        if (preg_match_all('/<([^<>]+)>/', $v, $m, PREG_OFFSET_CAPTURE)) {
+            // the address is the last <...>; a quoted name can contain brackets too
+            $last = end($m[1]);
+            return [strtolower(trim($last[0])), self::displayName(substr($v, 0, $last[1] - 1))];
         }
-        return [strtolower(trim($v)), ''];
+        if (preg_match('/^(\S+@\S+)\s*\((.*)\)$/', $v, $m)) return [strtolower($m[1]), self::displayName($m[2])];
+        return [strtolower($v), ''];
+    }
+
+    private static function displayName(string $n): string
+    {
+        $n = trim($n);
+        if (strlen($n) >= 2 && $n[0] === '"' && str_ends_with($n, '"')) return trim(preg_replace('/\\\\(.)/', '$1', substr($n, 1, -1)));
+        return trim(str_replace('"', '', $n));
     }
 
     public static function messageIds(string $v): array
