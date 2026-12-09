@@ -39,7 +39,7 @@ final class Template
         return preg_replace_callback("/\x01(\d+)\x02/", function ($m) use ($slots, $lower, $escape) {
             $expr = $slots[(int)$m[1]];
             $parts = explode('|', $expr, 2);
-            $key = strtolower(trim($parts[0]));
+            $key = self::key($parts[0]);
             $fallback = isset($parts[1]) ? trim(self::spin($parts[1])) : '';
             $val = isset($lower[$key]) && is_scalar($lower[$key]) ? trim((string)$lower[$key]) : '';
             if ($val === '') return $fallback;
@@ -91,11 +91,17 @@ final class Template
         if (!empty($contact['custom'])) {
             $custom = json_decode((string)$contact['custom'], true) ?: [];
             foreach ($custom as $k => $val) {
-                $key = strtolower(preg_replace('/[^a-z0-9]+/i', '_', (string)$k));
-                if (!isset($v[$key])) $v[$key] = $val;
+                $key = self::key((string)$k);
+                if ($key !== '' && !isset($v[$key])) $v[$key] = $val;
             }
         }
         return $v;
+    }
+
+    /** "Lane (Origin)" and "lane_origin" both become lane_origin. */
+    private static function key(string $name): string
+    {
+        return trim(strtolower(preg_replace('/[^a-z0-9]+/i', '_', trim($name))), '_');
     }
 
     private static function niceName(string $n): string
