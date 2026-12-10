@@ -15,14 +15,18 @@ final class Dns
         }
 
         $txt = self::txt($domain);
-        $spf = array_values(array_filter($txt, fn($t) => stripos($t, 'v=spf1') === 0));
+        $spf = array_values(array_filter($txt, fn($t) => preg_match('/^v=spf1(?:\s|$)/i', $t) === 1));
         if (!$spf) {
             $res['checks'][] = ['name' => 'SPF', 'ok' => false, 'info' => 'No SPF record. Add TXT @ "v=spf1 include:_spf.google.com ~all"'];
         } elseif (count($spf) > 1) {
             $res['checks'][] = ['name' => 'SPF', 'ok' => false, 'info' => 'Multiple SPF records found – merge them into one.'];
         } else {
             $google = stripos($spf[0], '_spf.google.com') !== false;
-            $res['checks'][] = ['name' => 'SPF', 'ok' => $google, 'info' => $spf[0] . ($google ? '' : ' — missing include:_spf.google.com')];
+            $passAll = preg_match('/(?:^|\s)\+?all(?:\s|$)/i', $spf[0]) === 1;
+            $info = $spf[0];
+            if (!$google) $info .= ' — missing include:_spf.google.com';
+            if ($passAll) $info .= ' — "+all" lets any server send as this domain; end with ~all or -all instead';
+            $res['checks'][] = ['name' => 'SPF', 'ok' => $google && !$passAll, 'info' => $info];
         }
 
         $dkim = self::txt('google._domainkey.' . $domain);
