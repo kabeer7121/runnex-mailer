@@ -14,9 +14,18 @@ if (is_post()) {
             redirect('suppression');
         }
         $n = 0;
+        $seen = [];
+        $bad = [];
         foreach (preg_split('/[\s,;]+/', (string)($_POST['emails'] ?? '')) as $em) {
-            $em = strtolower(trim($em));
-            if (!valid_email($em)) continue;
+            $em = strtolower(trim($em, " \t\"'<>()[]"));
+            if (str_starts_with($em, 'mailto:')) $em = substr($em, 7);
+            if ($em === '' || !str_contains($em, '@')) continue;
+            if (!valid_email($em)) {
+                $bad[] = $em;
+                continue;
+            }
+            if (isset($seen[$em])) continue;
+            $seen[$em] = true;
             suppress($em, $companyId, 'manual');
             $cids = $companyId ? [$companyId] : Auth::companyIds();
             if ($cids) {
@@ -26,6 +35,7 @@ if (is_post()) {
             $n++;
         }
         flash('success', "$n email(s) added to the suppression list.");
+        if ($bad) flash('error', count($bad) . ' entr' . (count($bad) === 1 ? 'y was' : 'ies were') . ' skipped as not valid: ' . implode(', ', array_slice($bad, 0, 10)) . (count($bad) > 10 ? ', …' : ''));
     } elseif (post('action') === 'remove') {
         $row = $db->row('SELECT * FROM suppression WHERE id = ?', [(int)post('id')]);
         if ($row && ((int)$row['company_id'] === 0 ? Auth::isAdmin() : Auth::canCompany((int)$row['company_id']))) {
@@ -76,7 +86,7 @@ layout_start('Suppression List', 'suppression');
       <?php if (Auth::isAdmin()): ?><option value="0">All companies (global)</option><?php endif; ?>
       <?php foreach (Auth::companies() as $c): ?><option value="<?= (int)$c['id'] ?>" <?= Auth::currentCompany() === (int)$c['id'] ? 'selected' : '' ?>><?= e($c['name']) ?></option><?php endforeach; ?>
     </select></label>
-    <label>Emails (one per line or comma separated)<textarea name="emails" rows="8" required></textarea></label>
+    <label>Emails (one per line or comma separated; "Name &lt;email&gt;" is fine)<textarea name="emails" rows="8" required></textarea></label>
     <button class="btn btn-primary">Add to suppression list</button>
   </form>
 </div>
