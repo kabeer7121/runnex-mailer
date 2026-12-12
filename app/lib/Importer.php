@@ -17,8 +17,7 @@ final class Importer
 
     private static function readCsv(string $path, int $limit): array
     {
-        $fh = fopen($path, 'r');
-        if (!$fh) throw new RuntimeException('Cannot open file');
+        $fh = self::openText($path);
         $first = fgets($fh) ?: '';
         $first = preg_replace('/^\xEF\xBB\xBF/', '', $first);
         $delim = ',';
@@ -37,6 +36,25 @@ final class Importer
         }
         fclose($fh);
         return $rows;
+    }
+
+    /** @return resource UTF-8 stream; Excel's "Unicode Text" (.txt) export is UTF-16 */
+    private static function openText(string $path)
+    {
+        $fh = fopen($path, 'r');
+        if (!$fh) throw new RuntimeException('Cannot open file');
+        $bom = (string)fread($fh, 2);
+        $from = $bom === "\xFF\xFE" ? 'UTF-16LE' : ($bom === "\xFE\xFF" ? 'UTF-16BE' : null);
+        if ($from === null) {
+            rewind($fh);
+            return $fh;
+        }
+        $data = stream_get_contents($fh);
+        fclose($fh);
+        $tmp = fopen('php://temp', 'w+');
+        fwrite($tmp, mb_convert_encoding((string)$data, 'UTF-8', $from));
+        rewind($tmp);
+        return $tmp;
     }
 
     private static function readXlsx(string $path, int $limit): array
