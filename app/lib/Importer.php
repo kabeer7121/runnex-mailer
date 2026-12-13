@@ -205,8 +205,9 @@ final class Importer
             foreach ($rows as $row) {
                 $stats['total']++;
                 $email = strtolower(trim((string)($row[$emailCol] ?? '')));
-                // cells sometimes contain "a@b.com; c@d.com"
-                if (preg_match('/[\s,;]/', $email)) $email = preg_split('/[\s,;]+/', $email)[0];
+                // cells sometimes contain "a@b.com; c@d.com" or "John Smith <john@x.com>"
+                if (preg_match('/<([^<>\s]+@[^<>\s]+)>/', $email, $m)) $email = $m[1];
+                elseif (preg_match('/[\s,;]/', $email)) $email = preg_split('/[\s,;]+/', $email)[0];
                 $email = trim($email, " <>\"'");
                 if (str_starts_with($email, 'mailto:')) $email = substr($email, 7);
                 // instant checks (format, placeholder, misspelled domain, disposable) – no network
