@@ -159,6 +159,18 @@ final class Importer
         file_put_contents($dest, $data);
     }
 
+    /** Display name in front of a <address>, or '' when it isn't a person's name. */
+    private static function cellName(string $n): string
+    {
+        $n = trim($n);
+        if (strlen($n) >= 2 && $n[0] === '"' && str_ends_with($n, '"')) $n = preg_replace('/\\\\(.)/', '$1', substr($n, 1, -1));
+        $n = trim(str_replace('"', '', $n));
+        if ($n === '' || str_contains($n, '@') || str_starts_with($n, '=?')) return '';
+        // "Smith, John" -> "John Smith"
+        if (preg_match('/^([^,]+),\s*([^,]+)$/', $n, $m)) $n = trim($m[2]) . ' ' . trim($m[1]);
+        return $n;
+    }
+
     /** Guess contact field for a header name. */
     public static function guess(string $header): string
     {
@@ -204,7 +216,10 @@ final class Importer
         try {
             foreach ($rows as $row) {
                 $stats['total']++;
-                $email = strtolower(trim((string)($row[$emailCol] ?? '')));
+                $cell = trim((string)($row[$emailCol] ?? ''));
+                $cellName = '';
+                if (preg_match('/^([^<>]*)<[^<>\s]+@[^<>\s]+>/', $cell, $nm)) $cellName = self::cellName($nm[1]);
+                $email = strtolower($cell);
                 // cells sometimes contain "a@b.com; c@d.com" or "John Smith <john@x.com>"
                 if (preg_match('/<([^<>\s]+@[^<>\s]+)>/', $email, $m)) $email = $m[1];
                 elseif (preg_match('/[\s,;]/', $email)) $email = preg_split('/[\s,;]+/', $email)[0];
@@ -246,13 +261,23 @@ final class Importer
                         $data[$f] = mb_substr($v, 0, $f === 'notes' ? 5000 : 190);
                     }
                 }
+                $nameFromCell = $cellName !== '' && empty($data['first_name']) && empty($data['last_name']);
+                if ($nameFromCell) {
+                    $parts = preg_split('/\s+/', $cellName, 2);
+                    $data['first_name'] = mb_substr($parts[0], 0, 190);
+                    if (isset($parts[1])) $data['last_name'] = mb_substr($parts[1], 0, 190);
+                }
                 if (isset($data['mc_number'])) $data['mc_number'] = preg_replace('/^mc[\s\-#:]*/i', '', $data['mc_number']);
-                $existing = $db->row('SELECT id, custom, verify_status FROM contacts WHERE company_id = ? AND email = ?', [$companyId, $email]);
+                $existing = $db->row('SELECT id, custom, verify_status, first_name, last_name FROM contacts WHERE company_id = ? AND email = ?', [$companyId, $email]);
                 if ($existing && $existing['verify_status'] === 'invalid') {
                     // already known to be a bad address – never put it back on a list
                     $stats['invalid']++;
                     if (count($stats['invalid_samples']) < 15) $stats['invalid_samples'][] = $email . ' – previously verified invalid';
                     continue;
+                }
+                // an existing contact keeps a name it already has
+                if ($nameFromCell && $existing && trim((string)$existing['first_name'] . (string)$existing['last_name']) !== '') {
+                    unset($data['first_name'], $data['last_name']);
                 }
                 if ($existing) {
                     if (!empty($opt['update_existing'])) {
