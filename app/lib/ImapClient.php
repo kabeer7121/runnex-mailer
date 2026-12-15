@@ -319,6 +319,9 @@ final class MailParser
             return;
         }
         if (!str_starts_with($ct, 'text/plain') && !str_starts_with($ct, 'text/html')) return;
+        // a .txt/.csv/.html file sent inline or without a disposition still carries a name;
+        // once the body is found, such parts are attachments, not more reply text
+        if (($res['text'] !== '' || $res['html'] !== '') && self::hasFilename($h)) return;
         $enc = strtolower($h['content-transfer-encoding'] ?? '');
         if ($enc === 'base64') $body = (string)base64_decode(preg_replace('/\s+/', '', $body));
         elseif ($enc === 'quoted-printable') $body = quoted_printable_decode($body);
@@ -330,6 +333,13 @@ final class MailParser
         } else {
             $res['text'] .= ($res['text'] ? "\n" : '') . $body;
         }
+    }
+
+    private static function hasFilename(array $h): bool
+    {
+        // filename= / name=, or the RFC 2231 forms filename*= and filename*0*=
+        return (bool)preg_match('/(?:^|;)\s*filename\*?(?:\d+\*?)?\s*=/i', $h['content-disposition'] ?? '')
+            || (bool)preg_match('/(?:^|;)\s*name\*?(?:\d+\*?)?\s*=/i', $h['content-type'] ?? '');
     }
 
     private static function toUtf8(string $body, string $charset): string
