@@ -299,17 +299,27 @@ final class MailParser
     private static function walk(string $part, array &$res, int $depth = 0): void
     {
         if ($depth > 6) return;
-        $pos = strpos($part, "\n\n");
-        $head = $pos === false ? $part : substr($part, 0, $pos);
-        $body = $pos === false ? '' : substr($part, $pos + 2);
+        if (str_starts_with($part, "\n")) {
+            // a part with no headers defaults to text/plain
+            $head = '';
+            $body = substr($part, 1);
+        } else {
+            $pos = strpos($part, "\n\n");
+            $head = $pos === false ? $part : substr($part, 0, $pos);
+            $body = $pos === false ? '' : substr($part, $pos + 2);
+        }
         $h = self::headers($head . "\n\n");
         $ct = strtolower($h['content-type'] ?? 'text/plain');
         if (str_starts_with($ct, 'multipart/') && preg_match('/boundary="?([^";]+)"?/i', $h['content-type'], $m)) {
-            $chunks = explode('--' . $m[1], $body);
-            array_shift($chunks);
-            foreach ($chunks as $c) {
-                if (str_starts_with($c, '--')) break;
-                self::walk(ltrim($c, "\n"), $res, $depth + 1);
+            // delimiters only count at the start of a line, may carry trailing spaces,
+            // and own the line break in front of them
+            $re = '/^--' . preg_quote(rtrim($m[1]), '/') . '(--)?[ \t]*$/m';
+            if (!preg_match_all($re, $body, $bm, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) return;
+            foreach ($bm as $i => $b) {
+                if (!empty($b[1][0])) break;
+                $start = $b[0][1] + strlen($b[0][0]) + 1;
+                $end = isset($bm[$i + 1]) ? $bm[$i + 1][0][1] - 1 : strlen($body);
+                if ($end > $start) self::walk(substr($body, $start, $end - $start), $res, $depth + 1);
             }
             return;
         }
