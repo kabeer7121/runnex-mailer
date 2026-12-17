@@ -216,7 +216,12 @@ final class Importer
         try {
             foreach ($rows as $row) {
                 $stats['total']++;
-                $cell = trim((string)($row[$emailCol] ?? ''));
+                $cell = (string)($row[$emailCol] ?? '');
+                $cell = str_replace(["\u{00A0}", "\u{202F}", "\u{2007}"], ' ', $cell);
+                $cell = str_replace(["\u{200B}", "\u{200C}", "\u{200D}", "\u{200E}", "\u{200F}", "\u{2060}", "\u{FEFF}", "\u{00AD}"], '', $cell);
+                $cell = trim($cell);
+                $cleaned = preg_replace(['/<\s+/', '/\s+>/'], ['<', '>'], $cell);
+                if ($cleaned !== null) $cell = $cleaned;
                 $cellName = '';
                 if (preg_match('/^([^<>]*)<[^<>\s]+@[^<>\s]+>/', $cell, $nm)) $cellName = self::cellName($nm[1]);
                 $email = strtolower($cell);
