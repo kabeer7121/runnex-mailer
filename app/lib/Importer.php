@@ -227,11 +227,27 @@ final class Importer
                 $email = strtolower($cell);
                 // cells sometimes contain "a@b.com; c@d.com" or "John Smith <john@x.com>"
                 if (preg_match('/<([^<>\s]+@[^<>\s]+)>/', $email, $m)) $email = $m[1];
-                elseif (preg_match('/[\s,;]/', $email)) $email = preg_split('/[\s,;]+/', $email)[0];
+                elseif (preg_match('/[\s,;]/', $email)) {
+                    $parts = preg_split('/[\s,;]+/', $email);
+                    $email = $parts[0];
+                    // "Email: (john@x.com)", "John Smith john@x.com": the first word is not the address
+                    if (!str_contains($email, '@')) {
+                        foreach ($parts as $p) {
+                            if (str_contains(trim($p, " <>\"'()[]"), '@')) {
+                                $email = $p;
+                                break;
+                            }
+                        }
+                    }
+                }
                 $email = trim($email, " <>\"'()[]");
                 if (str_starts_with($email, 'mailto:')) $email = substr($email, 7);
                 // sentence punctuation copied along with the address: (john@x.com), john@x.com.
-                $email = rtrim(trim($email, "\"'()[]"), ".,;:");
+                // brackets can sit inside the punctuation, e.g. [john@x.com]. or (john@x.com).
+                do {
+                    $before = $email;
+                    $email = rtrim(trim($email, "\"'()[]"), ".,;:");
+                } while ($email !== $before);
                 // instant checks (format, placeholder, misspelled domain, disposable) – no network
                 $chk = Verifier::check($email, false);
                 if ($chk['status'] === 'invalid' && $chk['suggestion'] && !empty($opt['fix_typos'])) {
