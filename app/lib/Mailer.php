@@ -121,7 +121,26 @@ final class Mailer
     public static function textToHtml(string $text): string
     {
         $h = e($text);
-        $h = preg_replace('#(https?://[^\s<]+)#', '<a href="$1">$1</a>', $h);
+        $h = preg_replace_callback('#https?://[^\s<]+#', function ($m) {
+            // sentence punctuation and closing brackets after a link are not part of it
+            $url = $m[0];
+            $tail = '';
+            while ($url !== '') {
+                if (preg_match('/(?:[.,;:!?]|&#0*39;|&quot;)$/', $url, $t)) {
+                    $cut = strlen($t[0]);
+                } elseif (str_ends_with($url, ')') && substr_count($url, ')') > substr_count($url, '(')) {
+                    $cut = 1;
+                } elseif (str_ends_with($url, ']') && substr_count($url, ']') > substr_count($url, '[')) {
+                    $cut = 1;
+                } else {
+                    break;
+                }
+                $tail = substr($url, -$cut) . $tail;
+                $url = substr($url, 0, -$cut);
+            }
+            if (!preg_match('#^https?://.+#', $url)) return $m[0];
+            return '<a href="' . $url . '">' . $url . '</a>' . $tail;
+        }, $h);
         return nl2br($h);
     }
 
