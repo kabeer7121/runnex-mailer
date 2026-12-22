@@ -67,13 +67,7 @@ final class Importer
         if ($ss !== false) {
             $x = simplexml_load_string($ss);
             foreach ($x->si as $si) {
-                if (isset($si->t)) {
-                    $shared[] = (string)$si->t;
-                } else {
-                    $s = '';
-                    foreach ($si->r as $r) $s .= (string)$r->t;
-                    $shared[] = $s;
-                }
+                $shared[] = self::xmlText($si);
             }
         }
         $sheetPath = 'xl/worksheets/sheet1.xml';
@@ -107,7 +101,7 @@ final class Importer
                 $col = $letters !== '' ? self::colIndex($letters) : $col + 1;
                 $type = (string)$c['t'];
                 if ($type === 's') $v = $shared[(int)$c->v] ?? '';
-                elseif ($type === 'inlineStr') $v = (string)($c->is->t ?? '');
+                elseif ($type === 'inlineStr') $v = isset($c->is) ? self::xmlText($c->is) : '';
                 else $v = (string)$c->v;
                 if ($type === '' && is_numeric($v) && str_contains($v, 'E')) $v = number_format((float)$v, 0, '', '');
                 $cells[$col] = self::clean($v);
@@ -120,6 +114,14 @@ final class Importer
             if ($limit && count($rows) >= $limit) break;
         }
         return $rows;
+    }
+
+    private static function xmlText(\SimpleXMLElement $el): string
+    {
+        if (isset($el->t)) return (string)$el->t;
+        $s = '';
+        foreach ($el->r as $r) $s .= (string)$r->t;
+        return $s;
     }
 
     private static function colIndex(string $letters): int
