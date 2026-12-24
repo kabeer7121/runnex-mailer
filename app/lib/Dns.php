@@ -4,6 +4,31 @@ declare(strict_types=1);
 /** Domain authentication + blacklist checks. */
 final class Dns
 {
+    public static function normalizeDomain(string $input): string
+    {
+        $s = strtolower(trim($input));
+        if ($s === '') return '';
+
+        if (str_contains($s, '://')) {
+            $host = parse_url($s, PHP_URL_HOST);
+            $s = is_string($host) ? $host : '';
+        } elseif (str_contains($s, '@')) {
+            $s = substr($s, strrpos($s, '@') + 1);
+        }
+
+        $s = preg_replace('/[\/?#].*$/', '', $s);
+        $s = preg_replace('/:\d+$/', '', $s);
+        $s = rtrim(trim($s), '.');
+
+        if (str_starts_with($s, 'www.') && substr_count($s, '.') >= 2) {
+            $s = substr($s, 4);
+        }
+
+        return preg_match('/^[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?)*\.[a-z]{2,}$/', $s) === 1
+            ? $s
+            : '';
+    }
+
     public static function check(string $domain): array
     {
         $domain = strtolower(trim($domain));

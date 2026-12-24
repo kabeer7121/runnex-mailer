@@ -24,8 +24,9 @@ if (is_post() && post('action') === 'placement') {
     }
 }
 
-$domain = strtolower(trim(get('domain')));
-$dns = $domain !== '' && preg_match('/^[a-z0-9.\-]+\.[a-z]{2,}$/', $domain) ? Dns::check($domain) : null;
+$rawDomain = trim(get('domain'));
+$domain = Dns::normalizeDomain($rawDomain);
+$dns = $domain !== '' ? Dns::check($domain) : null;
 $domains = array_values(array_unique(array_map(fn($a) => email_domain($a['email']), $accounts)));
 
 [$ts, $tp] = Auth::scope('t.company_id', 't.user_id');
@@ -85,10 +86,12 @@ layout_start('Anti-Spam Tools', 'deliverability');
   <div class="card">
     <h2>Domain health check</h2>
     <form class="toolbar" method="get"><input type="hidden" name="p" value="deliverability">
-      <input name="domain" value="<?= e($domain) ?>" placeholder="yourdomain.com" list="doms" class="grow"><datalist id="doms"><?php foreach ($domains as $d): ?><option value="<?= e($d) ?>"><?php endforeach; ?></datalist>
+      <input name="domain" value="<?= e($domain !== '' ? $domain : $rawDomain) ?>" placeholder="yourdomain.com" list="doms" class="grow"><datalist id="doms"><?php foreach ($domains as $d): ?><option value="<?= e($d) ?>"><?php endforeach; ?></datalist>
       <button class="btn">Check SPF / DKIM / DMARC / blacklists</button></form>
     <?php if ($dns): ?>
       <table class="table compact"><?php foreach ($dns['checks'] as $c): ?><tr><td class="nowrap"><?= $c['ok'] ? '<span class="c-ok">✓</span>' : '<span class="c-bad">✕</span>' ?> <?= e($c['name']) ?></td><td class="small break"><?= e($c['info']) ?></td></tr><?php endforeach; ?></table>
+    <?php elseif ($rawDomain !== ''): ?>
+      <p class="small c-bad">Enter a valid domain name, e.g. yourdomain.com.</p>
     <?php endif; ?>
   </div>
   <div class="card tip">
