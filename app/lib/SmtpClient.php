@@ -20,6 +20,7 @@ final class SmtpClient
     private $sock = null;
     private string $stage = 'connect';
     private array $authMethods = [];
+    private bool $smtpUtf8 = false;
     private bool $lost = false;
 
     public function __construct(
@@ -68,6 +69,7 @@ final class SmtpClient
     private function ehlo(): void
     {
         $this->authMethods = [];
+        $this->smtpUtf8 = false;
         try {
             $resp = $this->cmd('EHLO ' . helo_name(), [250]);
         } catch (SmtpException $e) {
@@ -79,8 +81,11 @@ final class SmtpClient
             return;
         }
         foreach (preg_split('/\r?\n/', $resp) as $line) {
-            if (preg_match('/^250[ -]AUTH[ =](.+)$/i', trim($line), $m)) {
+            $trimmed = trim($line);
+            if (preg_match('/^250[ -]AUTH[ =](.+)$/i', $trimmed, $m)) {
                 $this->authMethods = array_merge($this->authMethods, preg_split('/\s+/', strtoupper(trim($m[1]))));
+            } elseif (preg_match('/^250[ -]SMTPUTF8\b/i', $trimmed)) {
+                $this->smtpUtf8 = true;
             }
         }
     }
@@ -111,11 +116,25 @@ final class SmtpClient
     public function send(string $from, array $recipients, string $data): string
     {
         $this->stage = 'mail';
+        $fromEnv = self::envelope($from);
+        $rcptEnvs = array_map(static fn($r): string => self::envelope((string)$r), $recipients);
+        $needsUtf8 = self::hasNonAscii($fromEnv);
+        if (!$needsUtf8) {
+            foreach ($rcptEnvs as $rcpt) {
+                if (self::hasNonAscii($rcpt)) {
+                    $needsUtf8 = true;
+                    break;
+                }
+            }
+        }
+        if ($needsUtf8 && !$this->smtpUtf8) {
+            throw new SmtpException("Server {$this->host} does not support UTF-8 envelope addresses (SMTPUTF8)", 'rejected');
+        }
         try {
-            $this->cmd('MAIL FROM:<' . self::envelope($from) . '>', [250]);
+            $this->cmd('MAIL FROM:<' . $fromEnv . '>' . ($needsUtf8 ? ' SMTPUTF8' : ''), [250]);
             $this->stage = 'rcpt';
-            foreach ($recipients as $r) {
-                $this->cmd('RCPT TO:<' . self::envelope((string)$r) . '>', [250, 251]);
+            foreach ($rcptEnvs as $rcpt) {
+                $this->cmd('RCPT TO:<' . $rcpt . '>', [250, 251]);
             }
             $this->stage = 'data';
             $this->cmd('DATA', [354]);
@@ -148,7 +167,21 @@ final class SmtpClient
         if ($addr === '' || preg_match('/[\x00-\x20<>\x7f]/', $addr) || !str_contains($addr, '@')) {
             throw new SmtpException('Invalid envelope address: ' . substr(preg_replace('/[^\x21-\x7e]/', '?', $addr), 0, 100), 'rejected');
         }
-        return $addr;
+        $at = strrpos($addr, '@');
+        $local = substr($addr, 0, $at);
+        $domain = substr($addr, $at + 1);
+        if (self::hasNonAscii($domain) && function_exists('idn_to_ascii')) {
+            $ascii = idn_to_ascii($domain, IDNA_DEFAULT, defined('INTL_IDNA_VARIANT_UTS46') ? INTL_IDNA_VARIANT_UTS46 : 0);
+            if ($ascii !== false && $ascii !== '') {
+                $domain = $ascii;
+            }
+        }
+        return $local . '@' . $domain;
+    }
+
+    private static function hasNonAscii(string $s): bool
+    {
+        return preg_match('/[^\x00-\x7f]/', $s) === 1;
     }
 
     public function quit(): void
