@@ -51,10 +51,92 @@ final class Verifier
         return ['valid' => 'Valid', 'risky' => 'Risky', 'invalid' => 'Invalid', 'unverified' => 'Not verified', 'queued' => 'Verifying…'];
     }
 
+    // user@bücher.de -> user@xn--bcher-kva.de, so IDN addresses pass the ASCII syntax check
+    private static function asciiDomain(string $email): string
+    {
+        $at = strrpos($email, '@');
+        if ($at === false) return $email;
+        $domain = substr($email, $at + 1);
+        if ($domain === '' || !preg_match('/[^\\x00-\\x7f]/', $domain)) return $email;
+        $domain = mb_strtolower($domain, 'UTF-8');
+        if (function_exists('idn_to_ascii')) {
+            $ascii = idn_to_ascii($domain, IDNA_DEFAULT, defined('INTL_IDNA_VARIANT_UTS46') ? INTL_IDNA_VARIANT_UTS46 : 0);
+            if (is_string($ascii) && $ascii !== '') return substr($email, 0, $at + 1) . strtolower($ascii);
+        }
+        $labels = explode('.', $domain);
+        foreach ($labels as $i => $label) {
+            if ($label === '' || !preg_match('/[^\\x00-\\x7f]/', $label)) continue;
+            $encoded = self::punycode($label);
+            if ($encoded === null) return $email;
+            $labels[$i] = 'xn--' . $encoded;
+        }
+        return substr($email, 0, $at + 1) . implode('.', $labels);
+    }
+
+    /** Punycode encoding of one Unicode label, or null if the label is not valid UTF-8. */
+    private static function punycode(string $label): ?string
+    {
+        if (!mb_check_encoding($label, 'UTF-8')) return null;
+        $points = [];
+        $len = mb_strlen($label, 'UTF-8');
+        for ($i = 0; $i < $len; $i++) {
+            $cp = mb_ord(mb_substr($label, $i, 1, 'UTF-8'), 'UTF-8');
+            if ($cp === false) return null;
+            $points[] = $cp;
+        }
+        $base = 36; $tmin = 1; $tmax = 26; $skew = 38; $damp = 700;
+        $n = 128; $delta = 0; $bias = 72;
+        $out = '';
+        $basic = 0;
+        foreach ($points as $cp) {
+            if ($cp < 128) {
+                $out .= chr($cp);
+                $basic++;
+            }
+        }
+        $h = $basic;
+        if ($basic > 0) $out .= '-';
+        $total = count($points);
+        while ($h < $total) {
+            $m = PHP_INT_MAX;
+            foreach ($points as $cp) {
+                if ($cp >= $n && $cp < $m) $m = $cp;
+            }
+            $delta += ($m - $n) * ($h + 1);
+            $n = $m;
+            foreach ($points as $cp) {
+                if ($cp < $n) $delta++;
+                if ($cp !== $n) continue;
+                $q = $delta;
+                for ($k = $base; ; $k += $base) {
+                    $t = $k <= $bias ? $tmin : ($k >= $bias + $tmax ? $tmax : $k - $bias);
+                    if ($q < $t) break;
+                    $digit = $t + (($q - $t) % ($base - $t));
+                    $out .= $digit < 26 ? chr(97 + $digit) : chr(22 + $digit);
+                    $q = intdiv($q - $t, $base - $t);
+                }
+                $out .= $q < 26 ? chr(97 + $q) : chr(22 + $q);
+                $d = $h === $basic ? intdiv($delta, $damp) : intdiv($delta, 2);
+                $d += intdiv($d, $h + 1);
+                $k = 0;
+                while ($d > intdiv(($base - $tmin) * $tmax, 2)) {
+                    $d = intdiv($d, $base - $tmin);
+                    $k += $base;
+                }
+                $bias = $k + intdiv(($base - $tmin + 1) * $d, $d + $skew);
+                $delta = 0;
+                $h++;
+            }
+            $delta++;
+            $n++;
+        }
+        return $out;
+    }
+
     /** Verify one address. Returns ['status','reason','suggestion','method']. */
     public static function check(string $email, bool $allowNetwork = true, bool $useApi = true): array
     {
-        $email = strtolower(trim($email));
+        $email = self::asciiDomain(strtolower(trim($email)));
         $r = fn(string $status, string $reason, ?string $suggestion = null, string $method = 'local') => compact('status', 'reason', 'suggestion', 'method');
 
         // 1. syntax
