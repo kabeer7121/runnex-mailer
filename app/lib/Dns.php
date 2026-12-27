@@ -4,9 +4,88 @@ declare(strict_types=1);
 /** Domain authentication + blacklist checks. */
 final class Dns
 {
+    public static function toAscii(string $domain): string
+    {
+        if ($domain === '' || !preg_match('/[^\x00-\x7f]/', $domain)) {
+            return strtolower($domain);
+        }
+        $domain = mb_strtolower($domain, 'UTF-8');
+        if (function_exists('idn_to_ascii')) {
+            $ascii = idn_to_ascii($domain, IDNA_DEFAULT, defined('INTL_IDNA_VARIANT_UTS46') ? INTL_IDNA_VARIANT_UTS46 : 0);
+            if (is_string($ascii) && $ascii !== '') return strtolower($ascii);
+        }
+        $labels = explode('.', $domain);
+        foreach ($labels as $i => $label) {
+            if ($label === '' || !preg_match('/[^\x00-\x7f]/', $label)) continue;
+            $encoded = self::punycode($label);
+            if ($encoded === null) return $domain;
+            $labels[$i] = 'xn--' . $encoded;
+        }
+        return implode('.', $labels);
+    }
+
+    private static function punycode(string $label): ?string
+    {
+        if (!mb_check_encoding($label, 'UTF-8')) return null;
+        $points = [];
+        $len = mb_strlen($label, 'UTF-8');
+        for ($i = 0; $i < $len; $i++) {
+            $cp = mb_ord(mb_substr($label, $i, 1, 'UTF-8'), 'UTF-8');
+            if ($cp === false) return null;
+            $points[] = $cp;
+        }
+        $base = 36; $tmin = 1; $tmax = 26; $skew = 38; $damp = 700;
+        $n = 128; $delta = 0; $bias = 72;
+        $out = '';
+        $basic = 0;
+        foreach ($points as $cp) {
+            if ($cp < 128) {
+                $out .= chr($cp);
+                $basic++;
+            }
+        }
+        $h = $basic;
+        if ($basic > 0) $out .= '-';
+        $total = count($points);
+        while ($h < $total) {
+            $m = PHP_INT_MAX;
+            foreach ($points as $cp) {
+                if ($cp >= $n && $cp < $m) $m = $cp;
+            }
+            $delta += ($m - $n) * ($h + 1);
+            $n = $m;
+            foreach ($points as $cp) {
+                if ($cp < $n) $delta++;
+                if ($cp !== $n) continue;
+                $q = $delta;
+                for ($k = $base; ; $k += $base) {
+                    $t = $k <= $bias ? $tmin : ($k >= $bias + $tmax ? $tmax : $k - $bias);
+                    if ($q < $t) break;
+                    $digit = $t + (($q - $t) % ($base - $t));
+                    $out .= $digit < 26 ? chr(97 + $digit) : chr(22 + $digit);
+                    $q = intdiv($q - $t, $base - $t);
+                }
+                $out .= $q < 26 ? chr(97 + $q) : chr(22 + $q);
+                $d = $h === $basic ? intdiv($delta, $damp) : intdiv($delta, 2);
+                $d += intdiv($d, $h + 1);
+                $k = 0;
+                while ($d > intdiv(($base - $tmin) * $tmax, 2)) {
+                    $d = intdiv($d, $base - $tmin);
+                    $k += $base;
+                }
+                $bias = $k + intdiv(($base - $tmin + 1) * $d, $d + $skew);
+                $delta = 0;
+                $h++;
+            }
+            $delta++;
+            $n++;
+        }
+        return $out;
+    }
+
     public static function normalizeDomain(string $input): string
     {
-        $s = strtolower(trim($input));
+        $s = mb_strtolower(trim($input), 'UTF-8');
         if ($s === '') return '';
 
         if (str_contains($s, '://')) {
@@ -24,7 +103,9 @@ final class Dns
             $s = substr($s, 4);
         }
 
-        return preg_match('/^[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?)*\.[a-z]{2,}$/', $s) === 1
+        $s = self::toAscii($s);
+
+        return preg_match('/^[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?)*\.(?:[a-z]{2,}|xn--[a-z0-9]{2,})$/', $s) === 1
             ? $s
             : '';
     }
