@@ -170,11 +170,11 @@ final class SmtpClient
         $at = strrpos($addr, '@');
         $local = substr($addr, 0, $at);
         $domain = substr($addr, $at + 1);
-        if (self::hasNonAscii($domain) && function_exists('idn_to_ascii')) {
-            $ascii = idn_to_ascii($domain, IDNA_DEFAULT, defined('INTL_IDNA_VARIANT_UTS46') ? INTL_IDNA_VARIANT_UTS46 : 0);
-            if ($ascii !== false && $ascii !== '') {
-                $domain = $ascii;
-            }
+        if ($local === '' || $domain === '') {
+            throw new SmtpException('Invalid envelope address: ' . substr(preg_replace('/[^\x21-\x7e]/', '?', $addr), 0, 100), 'rejected');
+        }
+        if (self::hasNonAscii($domain)) {
+            $domain = Dns::toAscii($domain);
         }
         return $local . '@' . $domain;
     }
