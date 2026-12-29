@@ -310,10 +310,11 @@ final class MailParser
         }
         $h = self::headers($head . "\n\n");
         $ct = strtolower($h['content-type'] ?? 'text/plain');
-        if (str_starts_with($ct, 'multipart/') && preg_match('/boundary="?([^";]+)"?/i', $h['content-type'], $m)) {
+        if (str_starts_with($ct, 'multipart/') && preg_match('/(?:^|;)\s*boundary\s*=\s*(?:"([^"]+)"|([^;\s]+))/i', $h['content-type'], $m)) {
+            $boundary = $m[1] !== '' ? $m[1] : $m[2];
             // delimiters only count at the start of a line, may carry trailing spaces,
             // and own the line break in front of them
-            $re = '/^--' . preg_quote(rtrim($m[1]), '/') . '(--)?[ \t]*$/m';
+            $re = '/^--' . preg_quote(rtrim($boundary), '/') . '(--)?[ \t]*$/m';
             if (!preg_match_all($re, $body, $bm, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) return;
             foreach ($bm as $i => $b) {
                 if (!empty($b[1][0])) break;
