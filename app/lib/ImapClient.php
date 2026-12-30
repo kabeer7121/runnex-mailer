@@ -336,14 +336,24 @@ final class MailParser
         $enc = strtolower($h['content-transfer-encoding'] ?? '');
         if ($enc === 'base64') $body = (string)base64_decode(preg_replace('/\s+/', '', $body));
         elseif ($enc === 'quoted-printable') $body = quoted_printable_decode($body);
-        if (preg_match('/charset="?([\w\-]+)"?/i', $ct, $cm) && strtolower($cm[1]) !== 'utf-8') {
-            $body = self::toUtf8($body, $cm[1]);
+        $charset = self::contentCharset($ct);
+        if ($charset !== '' && $charset !== 'utf-8') {
+            $body = self::toUtf8($body, $charset);
         }
         if (str_starts_with($ct, 'text/html')) {
             if ($res['html'] === '') $res['html'] = $body;
         } else {
             $res['text'] .= ($res['text'] ? "\n" : '') . $body;
         }
+    }
+
+    private static function contentCharset(string $ct): string
+    {
+        $params = preg_split('/;(?=(?:[^"]*"[^"]*")*[^"]*$)/', $ct) ?: [];
+        foreach ($params as $param) {
+            if (preg_match('/^\s*charset\s*=\s*"?([\w\-]+)/i', $param, $m)) return strtolower($m[1]);
+        }
+        return '';
     }
 
     private static function hasFilename(array $h): bool
