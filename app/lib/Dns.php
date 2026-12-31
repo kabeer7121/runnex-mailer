@@ -136,8 +136,28 @@ final class Dns
         }
 
         $dkim = self::txt('google._domainkey.' . $domain);
-        $dk = array_values(array_filter($dkim, fn($t) => stripos($t, 'v=DKIM1') !== false || stripos($t, 'p=') !== false));
-        $res['checks'][] = ['name' => 'DKIM (google selector)', 'ok' => (bool)$dk, 'info' => $dk ? 'DKIM key published.' : 'Not found. Google Admin → Apps → Gmail → Authenticate email → Generate & publish DKIM, then click "Start authentication".'];
+        $dk = false;
+        $dkimInfo = 'Not found. Google Admin → Apps → Gmail → Authenticate email → Generate & publish DKIM, then click "Start authentication".';
+        foreach ($dkim as $rec) {
+            $tags = [];
+            foreach (explode(';', $rec) as $tag) {
+                $eq = strpos($tag, '=');
+                if ($eq === false) continue;
+                $tags[strtolower(trim(substr($tag, 0, $eq)))] = trim(substr($tag, $eq + 1));
+            }
+            if (isset($tags['v']) && strcasecmp($tags['v'], 'DKIM1') !== 0) continue;
+            if (!array_key_exists('p', $tags) && !array_key_exists('v', $tags)) continue;
+            if (preg_replace('/\s+/', '', $tags['p'] ?? '') !== '') {
+                $dk = true;
+                $dkimInfo = 'DKIM key published.';
+                break;
+            }
+            // RFC 6376: an empty p= means the key has been revoked
+            $dkimInfo = array_key_exists('p', $tags)
+                ? 'DKIM key has been revoked (empty p= tag). Generate and publish a new key in Google Admin.'
+                : 'DKIM record has no p= tag. Publish the full key from Google Admin.';
+        }
+        $res['checks'][] = ['name' => 'DKIM (google selector)', 'ok' => $dk, 'info' => $dkimInfo];
 
         $dm = array_values(array_filter(self::txt('_dmarc.' . $domain), fn($t) => stripos($t, 'v=DMARC1') === 0));
         if (count($dm) > 1) {
