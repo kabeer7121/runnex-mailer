@@ -174,7 +174,13 @@ final class Dns
         }
 
         $mx = @dns_get_record($domain, DNS_MX) ?: [];
-        $res['checks'][] = ['name' => 'MX', 'ok' => (bool)$mx, 'info' => $mx ? implode(', ', array_map(fn($r) => $r['target'], array_slice($mx, 0, 3))) : 'No MX records – replies cannot be received.'];
+        usort($mx, fn($a, $b) => ($a['pri'] ?? 0) <=> ($b['pri'] ?? 0));
+        $targets = array_map(fn($r) => rtrim((string)($r['target'] ?? ''), '.'), $mx);
+        if ($mx && in_array('', $targets, true)) {
+            $res['checks'][] = ['name' => 'MX', 'ok' => false, 'info' => 'Null MX record (RFC 7505) – this domain declares it does not accept email, so replies will bounce.'];
+        } else {
+            $res['checks'][] = ['name' => 'MX', 'ok' => (bool)$mx, 'info' => $mx ? implode(', ', array_slice($targets, 0, 3)) : 'No MX records – replies cannot be received.'];
+        }
 
         foreach (['dbl.spamhaus.org' => 'Spamhaus DBL', 'multi.uribl.com' => 'URIBL', 'multi.surbl.org' => 'SURBL'] as $zone => $label) {
             $hit = @gethostbyname($domain . '.' . $zone);
