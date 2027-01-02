@@ -65,7 +65,7 @@ final class Importer
         $shared = [];
         $ss = $zip->getFromName('xl/sharedStrings.xml');
         if ($ss !== false) {
-            $x = simplexml_load_string($ss);
+            $x = self::loadXml($zip, $ss);
             foreach ($x->si as $si) {
                 $shared[] = self::xmlText($si);
             }
@@ -74,8 +74,8 @@ final class Importer
         $wb = $zip->getFromName('xl/workbook.xml');
         $rels = $zip->getFromName('xl/_rels/workbook.xml.rels');
         if ($wb && $rels) {
-            $wx = simplexml_load_string($wb);
-            $rx = simplexml_load_string($rels);
+            $wx = self::loadXml($zip, $wb);
+            $rx = self::loadXml($zip, $rels);
             $sheet = $wx->sheets->sheet[0] ?? null;
             if ($sheet) {
                 $rid = (string)$sheet->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
@@ -114,6 +114,16 @@ final class Importer
             if ($limit && count($rows) >= $limit) break;
         }
         return $rows;
+    }
+
+    private static function loadXml(ZipArchive $zip, string $xml): \SimpleXMLElement
+    {
+        $parsed = @simplexml_load_string($xml);
+        if ($parsed === false) {
+            $zip->close();
+            throw new RuntimeException('Invalid XLSX file');
+        }
+        return $parsed;
     }
 
     private static function xmlText(\SimpleXMLElement $el): string
